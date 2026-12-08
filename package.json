@@ -1,0 +1,14 @@
+{
+  "name": "conflict-free-appointment-scheduler",
+  "version": "1.0.0",
+  "description": "Calendly-style appointment scheduler with timezone-safe slot generation and atomic SQLite double-booking prevention",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "license": "MIT"
+}

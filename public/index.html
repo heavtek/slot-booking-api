@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Slot Booking — Conflict-Free Appointment Scheduler</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #131a26;
+      --surface-2: #1a2333;
+      --border: #253147;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #6366f1;
+      --accent-hover: #4f46e5;
+      --green: #10b981;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.5;
+    }
+    .container { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 22px; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; }
+    .demo-banner {
+      background: linear-gradient(135deg, rgba(99,102,241,0.16), rgba(16,185,129,0.1));
+      border: 1px solid rgba(99,102,241,0.35); border-radius: 12px; padding: 14px 18px;
+      margin-bottom: 22px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+    }
+    .layout { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; }
+    @media (max-width: 780px) { .layout { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px;
+    }
+    label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 6px; }
+    input, select, textarea {
+      width: 100%; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      font-size: 0.92rem; margin-bottom: 14px;
+    }
+    .slots-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+    .slot-btn {
+      padding: 10px 8px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text); cursor: pointer; font-weight: 600; font-size: 0.85rem;
+    }
+    .slot-btn:hover:not(:disabled) { border-color: var(--accent); }
+    .slot-btn.selected { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .slot-btn:disabled { opacity: 0.38; cursor: not-allowed; text-decoration: line-through; }
+    .btn {
+      cursor: pointer; border: none; border-radius: 8px; padding: 10px 16px;
+      font-size: 0.88rem; font-weight: 600;
+    }
+    .btn-primary { background: var(--accent); color: #fff; width: 100%; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-ghost { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); padding: 8px 12px; font-size: 0.82rem; }
+    .status { margin-top: 12px; font-size: 0.88rem; min-height: 22px; }
+    .status.ok { color: var(--green); }
+    .status.err { color: var(--red); }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+    th { color: var(--muted); font-size: 0.75rem; text-transform: uppercase; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Slot Booking</h1>
+        <div class="subtitle" id="hostHeader">Loading host schedule...</div>
+      </div>
+      <div style="display:flex; gap:10px;">
+        <button id="hostViewBtn" class="btn btn-ghost" type="button">Try Demo Host View</button>
+      </div>
+    </header>
+
+    <div class="demo-banner">
+      <div>
+        <strong>Zero-Friction Demo Mode:</strong> Pick any open slot in your local timezone. Concurrent double-bookings are blocked at the SQLite transaction layer (<code>409 Conflict</code>).
+      </div>
+      <button id="fillGuestBtn" class="btn btn-ghost" type="button">Auto-Fill Guest Info</button>
+    </div>
+
+    <div class="layout">
+      <div class="card">
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div>
+            <label for="dateInput">Date</label>
+            <input id="dateInput" type="date" />
+          </div>
+          <div>
+            <label for="tzSelect">Your Timezone</label>
+            <select id="tzSelect">
+              <option value="America/New_York">America/New_York</option>
+              <option value="America/Los_Angeles">America/Los_Angeles</option>
+              <option value="Europe/London">Europe/London</option>
+              <option value="Europe/Berlin">Europe/Berlin</option>
+              <option value="Asia/Tokyo">Asia/Tokyo</option>
+              <option value="UTC">UTC</option>
+            </select>
+          </div>
+        </div>
+        <div style="font-size:0.82rem; color:var(--muted);">
+          Showing times in <strong id="tzLabel"></strong>
+        </div>
+        <div id="slotsGrid" class="slots-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2 style="margin: 0 0 14px; font-size: 1.05rem;">Confirm Booking</h2>
+        <div id="selectedSlotBadge" style="margin-bottom:14px; font-size:0.88rem; color:var(--muted);">
+          Select an available time slot on the left.
+        </div>
+        <form id="bookingForm">
+          <label for="guestName">Your Name *</label>
+          <input id="guestName" type="text" required placeholder="Jordan Lee" />
+          <label for="guestEmail">Email *</label>
+          <input id="guestEmail" type="email" required placeholder="jordan@example.com" />
+          <label for="notes">Notes (optional)</label>
+          <textarea id="notes" rows="2" placeholder="Topic you'd like to discuss..."></textarea>
+          <button class="btn btn-primary" type="submit">Book Appointment</button>
+        </form>
+        <div id="bookingStatus" class="status"></div>
+      </div>
+    </div>
+
+    <div id="hostPanel" class="card" style="margin-top: 22px; display: none;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2 style="margin:0; font-size:1.05rem;">Host Bookings (Demo Admin View)</h2>
+        <span style="font-size:0.8rem; color:var(--muted);">Authenticated via <code>x-host-token</code></span>
+      </div>
+      <table>
+        <thead><tr><th>Slot (UTC)</th><th>Guest</th><th>Guest TZ</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody id="hostBookingsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const HOST_SLUG = 'alex-chen';
+    const DEMO_HOST_TOKEN = 'demo-host-token';
+    let selectedSlotUtc = null;
+    let hostViewOpen = false;
+
+    const dateInput = document.getElementById('dateInput');
+    const tzSelect = document.getElementById('tzSelect');
+    const tzLabel = document.getElementById('tzLabel');
+    const slotsGrid = document.getElementById('slotsGrid');
+    const bookingStatus = document.getElementById('bookingStatus');
+    const selectedSlotBadge = document.getElementById('selectedSlotBadge');
+    const hostPanel = document.getElementById('hostPanel');
+
+    // Default to tomorrow
+    const tomorrow = new Date(Date.now() + 86400000);
+    dateInput.value = tomorrow.toISOString().slice(0, 10);
+
+    // Auto-detect browser timezone if supported
+    const detectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (detectedTz && ![...tzSelect.options].some((o) => o.value === detectedTz)) {
+      const opt = document.createElement('option');
+      opt.value = detectedTz;
+      opt.textContent = `${detectedTz} (Detected)`;
+      tzSelect.prepend(opt);
+    }
+    if (detectedTz) tzSelect.value = detectedTz;
+
+    function formatInTz(isoUtc, tz) {
+      return new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      }).format(new Date(isoUtc));
+    }
+
+    async function loadSlots() {
+      const tz = tzSelect.value;
+      tzLabel.textContent = tz;
+      selectedSlotUtc = null;
+      selectedSlotBadge.textContent = 'Select an available time slot on the left.';
+
+      const res = await fetch(`/api/hosts/${HOST_SLUG}/slots?date=${dateInput.value}`);
+      const data = await res.json();
+      if (!res.ok) {
+        slotsGrid.innerHTML = `<div style="color:var(--red)">${data.error}</div>`;
+        return;
+      }
+
+      document.getElementById('hostHeader').textContent = `${data.host.name} — ${data.host.role} (Host TZ: ${data.host.timezone})`;
+
+      slotsGrid.innerHTML = data.slots
+        .map((s) => {
+          const disabled = s.isBooked || s.isPast ? 'disabled' : '';
+          const label = formatInTz(s.slotStartUtc, tz);
+          return `<button type="button" class="slot-btn" data-utc="${s.slotStartUtc}" ${disabled}>${label}</button>`;
+        })
+        .join('');
+
+      slotsGrid.querySelectorAll('.slot-btn:not(:disabled)').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          slotsGrid.querySelectorAll('.slot-btn').forEach((b) => b.classList.remove('selected'));
+          btn.classList.add('selected');
+          selectedSlotUtc = btn.dataset.utc;
+          selectedSlotBadge.innerHTML = `Selected: <strong>${formatInTz(selectedSlotUtc, tzSelect.value)}</strong> (${tzSelect.value})`;
+        });
+      });
+    }
+
+    document.getElementById('fillGuestBtn').addEventListener('click', () => {
+      document.getElementById('guestName').value = 'Sam Rivera';
+      document.getElementById('guestEmail').value = 'sam.rivera@example.com';
+      document.getElementById('notes').value = 'Backend engineering role chat';
+    });
+
+    document.getElementById('bookingForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!selectedSlotUtc) {
+        bookingStatus.textContent = 'Please select a time slot first.';
+        bookingStatus.className = 'status err';
+        return;
+      }
+
+      const res = await fetch('/api/bookings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hostSlug: HOST_SLUG,
+          slotStartUtc: selectedSlotUtc,
+          guestName: document.getElementById('guestName').value.trim(),
+          guestEmail: document.getElementById('guestEmail').value.trim(),
+          guestTimezone: tzSelect.value,
+          notes: document.getElementById('notes').value.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        bookingStatus.textContent = `${res.status}: ${data.error}`;
+        bookingStatus.className = 'status err';
+        loadSlots();
+        return;
+      }
+
+      bookingStatus.textContent = `Confirmed! Booking #${data.booking.id} locked in.`;
+      bookingStatus.className = 'status ok';
+      await loadSlots();
+      if (hostViewOpen) await loadHostBookings();
+    });
+
+    async function loadHostBookings() {
+      const res = await fetch(`/api/hosts/${HOST_SLUG}/bookings`, {
+        headers: { 'x-host-token': DEMO_HOST_TOKEN },
+      });
+      const data = await res.json();
+      document.getElementById('hostBookingsBody').innerHTML = data.bookings
+        .map(
+          (b) => `
+          <tr>
+            <td>${b.slot_start_utc.replace('T', ' ').slice(0, 16)}</td>
+            <td>${b.guest_name} (${b.guest_email})</td>
+            <td>${b.guest_timezone}</td>
+            <td>${b.status}</td>
+            <td>
+              ${b.status === 'confirmed' ? `<button class="btn btn-ghost" onclick="cancelBooking(${b.id})">Cancel</button>` : '—'}
+            </td>
+          </tr>`
+        )
+        .join('');
+    }
+
+    window.cancelBooking = async (id) => {
+      await fetch(`/api/bookings/${id}`, {
+        method: 'DELETE',
+        headers: { 'x-host-token': DEMO_HOST_TOKEN },
+      });
+      await loadSlots();
+      await loadHostBookings();
+    };
+
+    document.getElementById('hostViewBtn').addEventListener('click', () => {
+      hostViewOpen = !hostViewOpen;
+      hostPanel.style.display = hostViewOpen ? 'block' : 'none';
+      if (hostViewOpen) loadHostBookings();
+    });
+
+    dateInput.addEventListener('change', loadSlots);
+    tzSelect.addEventListener('change', loadSlots);
+    loadSlots();
+  </script>
+</body>
+</html>
